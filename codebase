@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Stoic Cup v12 - Safari Brute Force</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            /* Fallback */
+            height: 100svh;
+            /* The real deal */
+            background-color: #0f172a;
+            /* Slate 900 */
+            color: #e2e8f0;
+            font-family: 'Inter', system-ui, sans-serif;
+            overflow: hidden;
+            touch-action: none;
+            display: flex;
+            flex-direction: column;
+            position: fixed;
+            /* Lock body */
+        }
+
+        /* --- 1. HUD (Top Fixed) --- */
+        .hud-container {
+            height: auto;
+            min-height: 100px;
+            width: 100%;
+            padding: max(15px, env(safe-area-inset-top)) 20px 0 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            z-index: 10;
+            flex-shrink: 0;
+        }
+
+        .hud-left {
+            text-align: left;
+            padding-top: 5px;
+        }
+
+        .hud-right {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 8px;
+            padding-top: 5px;
+        }
+
+        .status-label {
+            font-size: 1.4rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: #64748b;
+        }
+
+        .timer-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            color: #94a3b8;
+            margin-top: 4px;
+        }
+
+        .stats-row {
+            display: flex;
+            gap: 10px;
+        }
+
+        .stat-box {
+            background: rgba(30, 41, 59, 0.9);
+            padding: 6px 10px;
+            border-radius: 6px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            min-width: 60px;
+            text-align: center;
+        }
+
+        .stat-val {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: #38bdf8;
+            line-height: 1;
+        }
+
+        .stat-label {
+            font-size: 0.6rem;
+            text-transform: uppercase;
+            color: #64748b;
+            margin-top: 3px;
+        }
+
+        .reset-btn {
+            cursor: pointer;
+            font-size: 0.7rem;
+            color: #ef4444;
+            text-transform: uppercase;
+            font-weight: 700;
+            opacity: 0.8;
+            padding: 6px 12px;
+            background: rgba(15, 23, 42, 0.5);
+            border-radius: 4px;
+        }
+
+        /* --- 2. CANVAS (Flex Grow) --- */
+        #canvas-wrapper {
+            flex: 1;
+            width: 100%;
+            position: relative;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* --- 3. FOOTER (The Safe Zone) --- */
+        .controls-footer {
+            /* BRUTE FORCE: Take up the bottom 25% of the screen.
+               This forces the flex engine to reserve massive space.
+            */
+            height: 25svh;
+            min-height: 160px;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+
+            /* CRITICAL: Align button to TOP of footer, far away from bottom edge */
+            align-items: flex-start;
+            padding-top: 20px;
+
+            flex-shrink: 0;
+            z-index: 50;
+            background: linear-gradient(to top, #0f172a 40%, transparent);
+            pointer-events: none;
+            /* Let clicks pass through empty areas */
+        }
+
+        #toggle-btn {
+            pointer-events: auto;
+            /* Re-enable clicks on button */
+            background: rgba(15, 23, 42, 0.95);
+            border: 2px solid #38bdf8;
+            color: #38bdf8;
+            padding: 20px 50px;
+            /* Big touch target */
+            font-family: 'Inter', sans-serif;
+            font-size: 1.1rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.15em;
+            border-radius: 99px;
+            cursor: pointer;
+            backdrop-filter: blur(8px);
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        #toggle-btn:active {
+            transform: scale(0.96);
+        }
+
+        #toggle-btn.active {
+            background: #38bdf8;
+            color: #0f172a;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="hud-container">
+        <div class="hud-left">
+            <div id="status" class="status-label">IDLE</div>
+            <div id="cycle-timer" class="timer-label">In: 4s | Out: 8s</div>
+        </div>
+        <div class="hud-right">
+            <div class="stats-row">
+                <div class="stat-box">
+                    <div id="session-timer" class="stat-val">00:00</div>
+                    <div class="stat-label">Duration</div>
+                </div>
+                <div class="stat-box">
+                    <div id="counter" class="stat-val">0</div>
+                    <div class="stat-label">Cycles</div>
+                </div>
+            </div>
+            <div class="reset-btn" onclick="resetAll()">RESET</div>
+        </div>
+    </div>
+
+    <div id="canvas-wrapper">
+        <canvas id="appCanvas"></canvas>
+    </div>
+
+    <div class="controls-footer">
+        <button id="toggle-btn" onclick="toggleSession()">Engage</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('appCanvas');
+        const ctx = canvas.getContext('2d');
+        const wrapper = document.getElementById('canvas-wrapper');
+
+        const statusEl = document.getElementById('status');
+        const cycleTimerEl = document.getElementById('cycle-timer');
+        const counterEl = document.getElementById('counter');
+        const sessionTimerEl = document.getElementById('session-timer');
+        const toggleBtn = document.getElementById('toggle-btn');
+
+        // Config
+        const MIN_INHALE = 2.0;
+        const MAX_INHALE = 20.0;
+
+        // Colors
+        const C_LIQUID = '#0ea5e9';
+        const C_LIQUID_DARK = '#0369a1';
+        const C_GLASS = 'rgba(255, 255, 255, 0.15)';
+        const C_MAX_LINE = '#f8fafc';
+        const C_ACTIVE = '#38bdf8';
+
+        // State
+        let width, height, cx;
+        let cupBottomY = 0, maxLineY = 0, safeTopY = 0, safeBottomY = 0, cupWidth = 0;
+        let inhaleTime = 4, exhaleTime = 8, totalCycle = 12;
+        let isRunning = false, breathCount = 0, progress = 0, wavePhase = 0;
+        let lastTime = performance.now(), isDragging = false;
+        let sessionStartTime = 0, accumulatedTime = 0;
+
+        function resize() {
+            width = wrapper.clientWidth;
+            height = wrapper.clientHeight;
+
+            canvas.width = width * window.devicePixelRatio;
+            canvas.height = height * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+            cx = width / 2;
+
+            // Geometry relative to CANVAS wrapper
+            // Canvas wrapper ends where Footer begins.
+            // Footer is 25svh tall.
+            // Cup bottom is near the bottom of the canvas wrapper.
+            cupBottomY = height - 20;
+
+            safeTopY = 20;
+            safeBottomY = cupBottomY - 80;
+            cupWidth = Math.min(width * 0.65, 280);
+
+            if (maxLineY === 0) {
+                const range = safeBottomY - safeTopY;
+                maxLineY = safeBottomY - (range * 0.2);
+            }
+            if (maxLineY < safeTopY) maxLineY = safeTopY;
+            if (maxLineY > safeBottomY) maxLineY = safeBottomY;
+            recalcTimes();
+        }
+
+        function recalcTimes() {
+            const totalPixels = safeBottomY - safeTopY;
+            const currentPixels = safeBottomY - maxLineY;
+            if (totalPixels <= 0) return;
+
+            let pct = currentPixels / totalPixels;
+            pct = Math.max(0, Math.min(1, pct));
+
+            const rawInhale = MIN_INHALE + (pct * (MAX_INHALE - MIN_INHALE));
+            inhaleTime = Math.round(rawInhale);
+            exhaleTime = inhaleTime * 2;
+            totalCycle = inhaleTime + exhaleTime;
+
+            cycleTimerEl.innerText = `In: ${inhaleTime}s | Out: ${exhaleTime}s`;
+        }
+
+        function formatTime(ms) {
+            const totalSeconds = Math.floor(ms / 1000);
+            const m = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
+            const s = (totalSeconds % 60).toString().padStart(2, '0');
+            return `${m}:${s}`;
+        }
+
+        function loop() {
+            const now = performance.now();
+            const dt = (now - lastTime) / 1000;
+            lastTime = now;
+
+            if (isRunning) {
+                wavePhase += dt * 5;
+                progress += dt / totalCycle;
+                if (progress >= 1) {
+                    progress -= 1;
+                    breathCount++;
+                    counterEl.innerText = breathCount;
+                }
+                const currentSessionDuration = Date.now() - sessionStartTime;
+                sessionTimerEl.innerText = formatTime(accumulatedTime + currentSessionDuration);
+            } else {
+                wavePhase += dt * 1;
+            }
+
+            ctx.clearRect(0, 0, width, height);
+
+            const inhaleRatio = inhaleTime / totalCycle;
+            let level = 0;
+
+            if (isRunning) {
+                if (progress < inhaleRatio) {
+                    statusEl.innerText = "INHALE";
+                    statusEl.style.color = C_ACTIVE;
+                    const t = progress / inhaleRatio;
+                    level = easeInOutSine(t);
+                } else {
+                    statusEl.innerText = "EXHALE";
+                    statusEl.style.color = '#94a3b8';
+                    const t = (progress - inhaleRatio) / (1 - inhaleRatio);
+                    level = easeInOutSine(1 - t);
+                }
+            } else {
+                statusEl.innerText = "PAUSED";
+                statusEl.style.color = '#64748b';
+                if (progress < inhaleRatio) {
+                    const t = progress / inhaleRatio;
+                    level = easeInOutSine(t);
+                } else {
+                    const t = (progress - inhaleRatio) / (1 - inhaleRatio);
+                    level = easeInOutSine(1 - t);
+                }
+            }
+
+            drawCup(level);
+            drawDashedLine(maxLineY, isDragging);
+
+            requestAnimationFrame(loop);
+        }
+
+        function toggleSession() {
+            isRunning = !isRunning;
+            if (isRunning) {
+                sessionStartTime = Date.now();
+                toggleBtn.innerText = "DISENGAGE";
+                toggleBtn.classList.add('active');
+            } else {
+                accumulatedTime += Date.now() - sessionStartTime;
+                toggleBtn.innerText = "ENGAGE";
+                toggleBtn.classList.remove('active');
+            }
+        }
+
+        function resetAll() {
+            isRunning = false;
+            breathCount = 0;
+            progress = 0;
+            accumulatedTime = 0;
+            counterEl.innerText = "0";
+            sessionTimerEl.innerText = "00:00";
+            toggleBtn.innerText = "ENGAGE";
+            toggleBtn.classList.remove('active');
+        }
+
+        function easeInOutSine(x) { return -(Math.cos(Math.PI * x) - 1) / 2; }
+
+        function drawCup(levelPct) {
+            const rimY = maxLineY;
+            const h = cupBottomY - rimY;
+            const w = cupWidth;
+            const r = 24;
+
+            const waterHeight = h * levelPct;
+            const surfaceY = cupBottomY - waterHeight;
+
+            if (waterHeight > 1) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(cx - w / 2, rimY);
+                ctx.lineTo(cx - w / 2, cupBottomY - r);
+                ctx.quadraticCurveTo(cx - w / 2, cupBottomY, cx - w / 2 + r, cupBottomY);
+                ctx.lineTo(cx + w / 2 - r, cupBottomY);
+                ctx.quadraticCurveTo(cx + w / 2, cupBottomY, cx + w / 2, cupBottomY - r);
+                ctx.lineTo(cx + w / 2, rimY);
+                ctx.closePath();
+                ctx.clip();
+
+                const grad = ctx.createLinearGradient(0, cupBottomY, 0, surfaceY);
+                grad.addColorStop(0, C_LIQUID_DARK);
+                grad.addColorStop(1, C_LIQUID);
+                ctx.fillStyle = grad;
+
+                ctx.beginPath();
+                ctx.moveTo(cx - w / 2, cupBottomY);
+                ctx.lineTo(cx + w / 2, cupBottomY);
+                ctx.lineTo(cx + w / 2, surfaceY);
+
+                const segments = 20;
+                const step = w / segments;
+                const waveAmp = isRunning ? 4 : 1.5;
+                for (let i = 0; i <= segments; i++) {
+                    const x = (cx + w / 2) - (i * step);
+                    const y = surfaceY + Math.sin((i * 0.5) + wavePhase) * waveAmp;
+                    ctx.lineTo(x, y);
+                }
+                ctx.lineTo(cx - w / 2, surfaceY);
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+            }
+
+            ctx.strokeStyle = C_GLASS;
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(cx - w / 2, rimY);
+            ctx.lineTo(cx - w / 2, cupBottomY - r);
+            ctx.quadraticCurveTo(cx - w / 2, cupBottomY, cx - w / 2 + r, cupBottomY);
+            ctx.lineTo(cx + w / 2 - r, cupBottomY);
+            ctx.quadraticCurveTo(cx + w / 2, cupBottomY, cx + w / 2, cupBottomY - r);
+            ctx.lineTo(cx + w / 2, rimY);
+            ctx.stroke();
+        }
+
+        function drawDashedLine(y, active) {
+            ctx.beginPath();
+            ctx.strokeStyle = active ? C_ACTIVE : C_MAX_LINE;
+            ctx.lineWidth = active ? 3 : 2;
+            ctx.setLineDash([8, 8]);
+            ctx.moveTo(20, y);
+            ctx.lineTo(width - 20, y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = active ? C_ACTIVE : 'rgba(255,255,255,0.5)';
+            ctx.font = 'bold 11px Inter, sans-serif';
+            ctx.textAlign = 'right';
+            ctx.fillText("MAX CAPACITY", width - 25, y - 8);
+            ctx.fillStyle = active ? C_ACTIVE : C_MAX_LINE;
+            ctx.beginPath();
+            ctx.arc(cx, y, 6, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function handleStart(clientY) {
+            const rect = canvas.getBoundingClientRect();
+            const canvasY = clientY - rect.top;
+            if (Math.abs(canvasY - maxLineY) < 50) {
+                isDragging = true;
+                canvas.style.cursor = 'grabbing';
+            }
+        }
+        function handleMove(clientY) {
+            if (!isDragging) return;
+            const rect = canvas.getBoundingClientRect();
+            const canvasY = clientY - rect.top;
+            let newY = canvasY;
+            if (newY < safeTopY) newY = safeTopY;
+            if (newY > safeBottomY) newY = safeBottomY;
+            maxLineY = newY;
+            recalcTimes();
+        }
+        function handleEnd() { isDragging = false; canvas.style.cursor = 'default'; }
+
+        canvas.addEventListener('mousedown', e => handleStart(e.clientY));
+        window.addEventListener('mousemove', e => handleMove(e.clientY));
+        window.addEventListener('mouseup', handleEnd);
+        canvas.addEventListener('touchstart', e => { e.preventDefault(); handleStart(e.touches[0].clientY); }, { passive: false });
+        canvas.addEventListener('touchmove', e => { e.preventDefault(); handleMove(e.touches[0].clientY); }, { passive: false });
+        window.addEventListener('touchend', handleEnd);
+
+        window.addEventListener('resize', resize);
+        window.addEventListener('orientationchange', () => setTimeout(resize, 100));
+
+        resize();
+        requestAnimationFrame(loop);
+
+    </script>
+</body>
+
+</html>
